@@ -33,8 +33,8 @@ const config: HardhatUserConfig = {
     sepolia: {
       type: "http",
       chainType: "l1",
-      url: configVariable("SEPOLIA_RPC_URL"),
-      accounts: [configVariable("SEPOLIA_PRIVATE_KEY")],
+      url: configVariable("ALCHEMY_ETHEREUM_SEPOLIA"),
+      accounts: [configVariable("MAIN_DEPLOYER_PRIVATE_KEY")],
     },
   },
 };
