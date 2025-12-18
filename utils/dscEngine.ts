@@ -1,4 +1,4 @@
-import { CHAINID } from "./utils";
+import { CHAINID } from "./utils.js";
 
 export const constructorInputs: Partial<
   Record<

@@ -1,12 +1,10 @@
 import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
-import { constructorInputs } from "../../../utils/dscEngine";
-import { CHAINID } from "../../../utils/utils";
-import { network } from "hardhat";
+import { CHAINID } from "../../../utils/utils.js";
+import { constructorInputs } from "../../../utils/dscEngine.js";
 
 const DSCEngineModule = buildModule("DSCEngineModule", (m) => {
-  const networkId = network.config.chainId as CHAINID;
   const { _collateralList, _priceFeedAddressList } =
-    constructorInputs[networkId]!;
+    constructorInputs[CHAINID.HARDHAT]!;
 
   const stablecoinContract = m.contract("Stablecoin", [m.getAccount(0)]);
 

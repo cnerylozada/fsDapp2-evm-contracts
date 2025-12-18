@@ -4,7 +4,7 @@ const MockV3AggregatorModule = buildModule("MockV3AggregatorModule", (m) => {
   const _decimals = 8;
   const _initialAnswer = 349160000000;
 
-  const mockV3AggregatorContract = m.contract("MockV3Aggregator", [
+  const mockV3AggregatorContract = m.contract("MockV3AggregatorWrapper", [
     _decimals,
     _initialAnswer,
   ]);
