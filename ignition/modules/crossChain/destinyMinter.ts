@@ -1,5 +1,5 @@
 import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
-import NFTOnchainModule from "../claimNFT/NFTOnchain";
+import NFTOnchainModule from "../claimNFT/NFTOnchain.js";
 
 const OptimismSepoliaDestinyMinterModule = buildModule(
   "OptimismSepoliaDestinyMinterModule",

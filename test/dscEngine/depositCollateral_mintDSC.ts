@@ -1,7 +1,7 @@
-import { parseEther, zeroAddress } from "viem";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { parseEther, zeroAddress } from "viem";
 import { deployDSCEngine } from "./utils.js";
 
 describe("DSCEngine", async () => {
