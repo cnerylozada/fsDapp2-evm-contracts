@@ -13,11 +13,14 @@ contract DSCEngine {
     error DSCEngine__NotEnoughBalance();
     error DSCEngine__UserHasNoDebt();
     error DSCEngine__BreakHealthFactor();
+    error DSCEngine__NotSuitableForLiquidation();
+    error DSCEngine__HealthFactorNotImproved();
 
     uint private constant FEED_PRECISION = 1e8;
     uint private constant HF_SCALING_FACTOR = 100;
     uint private constant MIN_COLLATERAL_RATIO = 150;
     uint private constant HEALTH_FACTOR = 1;
+    uint private constant LIQUIDATION_MULTIPLIER = 120;
 
     Stablecoin immutable i_stablecoin;
     address[] private s_collateralList;
@@ -116,7 +119,7 @@ contract DSCEngine {
         address user = msg.sender;
         uint userMintedDsc = s_userToDSCMinted[user];
         if (_amount > userMintedDsc) revert DSCEngine__NotEnoughBalance();
-        userMintedDsc -= _amount;
+        s_userToDSCMinted[user] -= _amount;
 
         bool isSuccess = i_stablecoin.transferFrom(
             user,
@@ -166,7 +169,7 @@ contract DSCEngine {
     }
 
     function liquidate(
-        address _user,
+        address _borrower,
         address _collateralAddress,
         uint _debtToCover
     )
@@ -175,25 +178,63 @@ contract DSCEngine {
         onlyPositiveAmount(_debtToCover)
     {
         uint totalCollateralDepositsInUSD = _getTotalCollateralDepositsInUSD(
-            _user
+            _borrower
         );
+        uint borrowerDebt = s_userToDSCMinted[_borrower];
+
+        uint initialHealthFactor = _calculateHealthFactor(
+            totalCollateralDepositsInUSD,
+            borrowerDebt
+        );
+        if (initialHealthFactor >= HEALTH_FACTOR)
+            revert DSCEngine__NotSuitableForLiquidation();
+        if (_debtToCover > borrowerDebt) revert DSCEngine__NotEnoughBalance();
+
+        uint collateralAmountToLiquidator = (_debtToCover *
+            LIQUIDATION_MULTIPLIER *
+            FEED_PRECISION) /
+            (_getChainlinkDataFeedLatestAnswer(
+                s_collateralToPriceFeed[_collateralAddress]
+            ) * HF_SCALING_FACTOR);
+
         if (
-            _calculateHealthFactor(
-                totalCollateralDepositsInUSD,
-                s_userToDSCMinted[_user]
-            ) >= HEALTH_FACTOR
-        ) revert();
+            collateralAmountToLiquidator >
+            s_userToCollateralDeposits[_borrower][_collateralAddress]
+        ) revert DSCEngine__NotEnoughBalance();
 
-        uint aaa = s_userToCollateralDeposits[_user][_collateralAddress];
-        uint totalInUSD = _debtToCover + (_debtToCover * 110) / 100;
-        if (totalInUSD > _getCollateralInUSD(_collateralAddress, aaa)) revert();
+        uint finalHealthFactor = _calculateHealthFactor(
+            totalCollateralDepositsInUSD -
+                ((_debtToCover * LIQUIDATION_MULTIPLIER) / HF_SCALING_FACTOR),
+            borrowerDebt - _debtToCover
+        );
+        if (initialHealthFactor >= finalHealthFactor)
+            revert DSCEngine__HealthFactorNotImproved();
 
-        uint xxx = 5;
-        s_userToCollateralDeposits[_user][_collateralAddress] -= xxx;
+        address liquidator = msg.sender;
+        s_userToDSCMinted[_borrower] -= _debtToCover;
+        _burnDSCFromLiquidator(liquidator, _debtToCover);
 
-        IERC20 collateralToken = IERC20(_collateralAddress);
-        bool isSuccess = collateralToken.transfer(msg.sender, xxx);
+        s_userToCollateralDeposits[_borrower][
+            _collateralAddress
+        ] -= collateralAmountToLiquidator;
+        bool isSuccess = IERC20(_collateralAddress).transfer(
+            liquidator,
+            collateralAmountToLiquidator
+        );
         if (!isSuccess) revert DSCEngine__TransferError();
+    }
+
+    function _burnDSCFromLiquidator(
+        address _liquidator,
+        uint _debtToCover
+    ) private {
+        bool isSuccess = i_stablecoin.transferFrom(
+            _liquidator,
+            address(this),
+            _debtToCover
+        );
+        if (!isSuccess) revert DSCEngine__TransferError();
+        i_stablecoin.burn(_debtToCover);
     }
 
     function maximumAmountToMintByUser(

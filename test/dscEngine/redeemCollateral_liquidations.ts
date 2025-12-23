@@ -42,6 +42,9 @@ describe("DSCEngine", async () => {
   });
 
   describe("liquidations", () => {
-    it("...", async () => {});
+    it("...", async () => {
+      const { dscEngineContract, mockCollateralContract, mainUser } =
+        await networkHelpers.loadFixture(deployDSCEngine);
+    });
   });
 });
