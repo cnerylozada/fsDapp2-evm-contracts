@@ -6,7 +6,7 @@ import DSCEngineModule from "../../ignition/modules/deFi/DSCEngine.js";
 const { viem, ignition } = await network.connect();
 
 export const deployDSCEngine = async () => {
-  const [mainUser] = await viem.getWalletClients();
+  const [mainUser, liquidator] = await viem.getWalletClients();
 
   const { mockCollateralContract } = await ignition.deploy(
     MockCollateralModule,
@@ -38,5 +38,6 @@ export const deployDSCEngine = async () => {
     mockCollateralContract,
     dscEngineContract,
     mainUser,
+    liquidator,
   };
 };

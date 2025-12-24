@@ -117,8 +117,8 @@ contract DSCEngine {
 
     function burnDSC(uint _amount) public onlyPositiveAmount(_amount) {
         address user = msg.sender;
-        uint userMintedDsc = s_userToDSCMinted[user];
-        if (_amount > userMintedDsc) revert DSCEngine__NotEnoughBalance();
+        if (_amount > s_userToDSCMinted[user])
+            revert DSCEngine__NotEnoughBalance();
         s_userToDSCMinted[user] -= _amount;
 
         bool isSuccess = i_stablecoin.transferFrom(
@@ -154,11 +154,14 @@ contract DSCEngine {
 
         uint newTotalCollateralDepositsInUSD = totalCollateralDepositsInUSD -
             amountToRedeemInUSD;
+        uint redeemerDSCDebt = s_userToDSCMinted[redeemer];
         if (
+            redeemerDSCDebt != 0 &&
             _calculateHealthFactor(
                 newTotalCollateralDepositsInUSD,
-                s_userToDSCMinted[redeemer]
-            ) < HEALTH_FACTOR
+                redeemerDSCDebt
+            ) <
+            HEALTH_FACTOR
         ) revert DSCEngine__BreakHealthFactor();
 
         s_userToCollateralDeposits[redeemer][_collateralAddress] -= _amount;
@@ -186,7 +189,7 @@ contract DSCEngine {
             totalCollateralDepositsInUSD,
             borrowerDebt
         );
-        if (initialHealthFactor >= HEALTH_FACTOR)
+        if (borrowerDebt != 0 && initialHealthFactor >= HEALTH_FACTOR)
             revert DSCEngine__NotSuitableForLiquidation();
         if (_debtToCover > borrowerDebt) revert DSCEngine__NotEnoughBalance();
 
@@ -224,19 +227,6 @@ contract DSCEngine {
         if (!isSuccess) revert DSCEngine__TransferError();
     }
 
-    function _burnDSCFromLiquidator(
-        address _liquidator,
-        uint _debtToCover
-    ) private {
-        bool isSuccess = i_stablecoin.transferFrom(
-            _liquidator,
-            address(this),
-            _debtToCover
-        );
-        if (!isSuccess) revert DSCEngine__TransferError();
-        i_stablecoin.burn(_debtToCover);
-    }
-
     function maximumAmountToMintByUser(
         address _user
     ) external view returns (uint) {
@@ -255,6 +245,19 @@ contract DSCEngine {
 
     function getCollateralList() external view returns (address[] memory) {
         return s_collateralList;
+    }
+
+    function _burnDSCFromLiquidator(
+        address _liquidator,
+        uint _debtToCover
+    ) private {
+        bool isSuccess = i_stablecoin.transferFrom(
+            _liquidator,
+            address(this),
+            _debtToCover
+        );
+        if (!isSuccess) revert DSCEngine__TransferError();
+        i_stablecoin.burn(_debtToCover);
     }
 
     function _calculateHealthFactor(
