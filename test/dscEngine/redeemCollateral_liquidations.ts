@@ -50,7 +50,7 @@ describe("DSCEngine", async () => {
   });
 
   describe("liquidations", () => {
-    it("...", async () => {
+    it("should fail if user has HF >= 1", async () => {
       const {
         dscEngineContract,
         mockCollateralContract,

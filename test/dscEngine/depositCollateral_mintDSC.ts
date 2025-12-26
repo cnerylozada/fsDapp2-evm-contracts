@@ -38,8 +38,8 @@ describe("DSCEngine", async () => {
             mockCollateralContract.address,
             parseEther("100"),
           ]),
-          dscEngineContract,
-          "DSCEngine__NotEnoughBalance"
+          mockCollateralContract,
+          "ERC20InsufficientAllowance"
         );
       });
 
