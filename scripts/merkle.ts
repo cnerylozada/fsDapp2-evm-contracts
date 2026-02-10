@@ -453,8 +453,3 @@ export const generateTree = () => {
 
   return tree;
 };
-
-// const data = generateTree();
-// const outputPath = path.join(process.cwd(), "data", "tge-merkle-tree.json");
-// fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-// fs.writeFileSync(outputPath, JSON.stringify(data, null, 2), "utf-8");

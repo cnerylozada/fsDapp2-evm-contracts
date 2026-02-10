@@ -14,7 +14,7 @@ describe("DSCEngine", async () => {
 
       assert.equal(
         await stablecoinContract.read.owner(),
-        dscEngineContract.address
+        dscEngineContract.address,
       );
       assert.deepEqual(await dscEngineContract.read.getCollateralList(), [
         mockCollateralContract.address,
@@ -31,7 +31,7 @@ describe("DSCEngine", async () => {
         await viem.assertions.revertWithCustomError(
           dscEngineContract.write.depositCollateral([zeroAddress, BigInt(0)]),
           dscEngineContract,
-          "DSCEngine__InvalidCollateral"
+          "DSCEngine__InvalidCollateral",
         );
         await viem.assertions.revertWithCustomError(
           dscEngineContract.write.depositCollateral([
@@ -39,7 +39,7 @@ describe("DSCEngine", async () => {
             parseEther("100"),
           ]),
           mockCollateralContract,
-          "ERC20InsufficientAllowance"
+          "ERC20InsufficientAllowance",
         );
       });
 
@@ -57,7 +57,7 @@ describe("DSCEngine", async () => {
             mainUser.account.address,
             collateralToDeposit.address,
           ]),
-          BigInt(0)
+          BigInt(0),
         );
 
         await mockCollateralContract.write.approve([
@@ -73,14 +73,14 @@ describe("DSCEngine", async () => {
             mainUser.account.address,
             collateralToDeposit.address,
           ]),
-          collateralToDeposit.amount
+          collateralToDeposit.amount,
         );
 
         assert.equal(
           await mockCollateralContract.read.balanceOf([
             dscEngineContract.address,
           ]),
-          collateralToDeposit.amount
+          collateralToDeposit.amount,
         );
       });
     });
@@ -93,7 +93,7 @@ describe("DSCEngine", async () => {
         await viem.assertions.revertWithCustomError(
           dscEngineContract.write.mintDSC([BigInt(0)]),
           dscEngineContract,
-          "DSCEngine__ZeroOrNegativeAmount"
+          "DSCEngine__ZeroOrNegativeAmount",
         );
 
         const MAX_ALLOWED_AMOUNT_TO_MINT =
@@ -105,7 +105,7 @@ describe("DSCEngine", async () => {
             MAX_ALLOWED_AMOUNT_TO_MINT + BigInt(1),
           ]),
           dscEngineContract,
-          "DSCEngine__BreakHealthFactor"
+          "DSCEngine__BreakHealthFactor",
         );
       });
 
@@ -134,12 +134,15 @@ describe("DSCEngine", async () => {
           amountToMint,
         ]);
 
-        const tokensReceived = await stablecoinContract.read.balanceOf([
-          mainUser.account.address,
-        ]);
         assert.equal(
           await stablecoinContract.read.balanceOf([mainUser.account.address]),
-          amountToMint
+          amountToMint,
+        );
+        assert.equal(
+          await mockCollateralContract.read.balanceOf([
+            dscEngineContract.address,
+          ]),
+          parseEther("0.2"),
         );
       });
     });
