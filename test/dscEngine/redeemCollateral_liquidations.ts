@@ -151,7 +151,48 @@ describe("DSCEngine", async () => {
       );
     });
 
-    it("...", () => {
+    it("...", async () => {
+      const {
+        dscEngineContract,
+        mockCollateralContract,
+        mockV3AggregatorContract,
+        liquidator,
+        stablecoinContract,
+        mainUser,
+      } = await networkHelpers.loadFixture(deployDSCEngine);
+
+      await mockCollateralContract.write.approve([
+        dscEngineContract.address,
+        parseEther("1"),
+      ]);
+      await dscEngineContract.write.depositCollateralAndMintDSC([
+        mockCollateralContract.address,
+        parseEther("1"),
+        parseEther("500"),
+      ]);
+
+      await mockV3AggregatorContract.write.updateAnswer([BigInt(700 * 1e8)]);
+
+      const stablecoinContractAsLiquidator = await viem.getContractAt(
+        "MockCollateral",
+        stablecoinContract.address,
+        { client: { wallet: liquidator } },
+      );
+      await stablecoinContractAsLiquidator.write.approve([
+        dscEngineContract.address,
+        parseEther(`400`),
+      ]);
+
+      const dscEngineContractAsLiquidator = await viem.getContractAt(
+        "DSCEngine",
+        dscEngineContract.address,
+        { client: { wallet: liquidator } },
+      );
+      // await dscEngineContractAsLiquidator.write.liquidate([
+      //   mainUser.account.address,
+      //   mockCollateralContract.address,
+      //   parseEther(`400`),
+      // ]);
       // TODO: fix liquidate when _debtToCover == s_userToDSCMinted[_borrower]
     });
   });

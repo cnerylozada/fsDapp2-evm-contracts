@@ -10,15 +10,10 @@ export const deployDSCEngine = async () => {
 
   const { mockCollateralContract } = await ignition.deploy(
     MockCollateralModule,
-    {
-      parameters: {
-        MockCollateralModule: { _recipient: mainUser.account.address },
-      },
-    }
   );
 
   const { mockV3AggregatorContract } = await ignition.deploy(
-    MockV3AggregatorModule
+    MockV3AggregatorModule,
   );
 
   const { dscEngineContract, stablecoinContract } = await ignition.deploy(
@@ -30,7 +25,7 @@ export const deployDSCEngine = async () => {
           _priceFeedAddressList: [mockV3AggregatorContract.address],
         },
       },
-    }
+    },
   );
 
   return {
@@ -39,5 +34,6 @@ export const deployDSCEngine = async () => {
     dscEngineContract,
     mainUser,
     liquidator,
+    mockV3AggregatorContract,
   };
 };

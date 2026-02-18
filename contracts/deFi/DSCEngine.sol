@@ -15,6 +15,7 @@ contract DSCEngine {
     error DSCEngine__BreakHealthFactor();
     error DSCEngine__NotSuitableForLiquidation();
     error DSCEngine__HealthFactorNotImproved();
+    error DSCEngine__DebtToCoverExceedsUserDebt();
 
     uint private constant FEED_PRECISION = 1e8;
     uint private constant HF_SCALING_FACTOR = 100;

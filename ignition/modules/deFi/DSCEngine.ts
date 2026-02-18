@@ -1,6 +1,7 @@
 import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 import { CHAINID } from "../../../utils/utils.js";
 import { constructorInputs } from "../../../utils/dscEngine.js";
+import { parseEther } from "viem";
 
 const DSCEngineModule = buildModule("DSCEngineModule", (m) => {
   const { _collateralList, _priceFeedAddressList } =
@@ -14,6 +15,9 @@ const DSCEngineModule = buildModule("DSCEngineModule", (m) => {
     m.getParameter("_priceFeedAddressList", _priceFeedAddressList),
   ]);
   m.call(stablecoinContract, "transferOwnership", [dscEngineContract]);
+
+  const liquidator = m.getAccount(1);
+  m.call(stablecoinContract, "mint", [liquidator, parseEther("1000")]);
 
   return { stablecoinContract, dscEngineContract };
 });
