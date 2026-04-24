@@ -16,7 +16,7 @@ export const deployDSCEngine = async () => {
     MockV3AggregatorModule,
   );
 
-  const { dscEngineContract, stablecoinContract } = await ignition.deploy(
+  const { stablecoinContract, dscEngineContract } = await ignition.deploy(
     DSCEngineModule,
     {
       parameters: {
@@ -29,11 +29,11 @@ export const deployDSCEngine = async () => {
   );
 
   return {
-    stablecoinContract,
-    mockCollateralContract,
-    dscEngineContract,
     mainUser,
     liquidator,
     mockV3AggregatorContract,
+    mockCollateralContract,
+    stablecoinContract,
+    dscEngineContract,
   };
 };

@@ -20,15 +20,17 @@ contract DSCEngine {
     uint private constant FEED_PRECISION = 1e8;
     uint private constant HF_SCALING_FACTOR = 100;
     uint private constant MIN_COLLATERAL_RATIO = 150;
-    uint private constant HEALTH_FACTOR = 1;
+    uint private constant HEALTH_FACTOR = 1e18;
     uint private constant LIQUIDATION_MULTIPLIER = 120;
+    uint private constant PRECISION = 1e18;
 
     Stablecoin immutable i_stablecoin;
     address[] private s_collateralList;
     mapping(address => address) s_collateralToPriceFeed;
-
     mapping(address => mapping(address => uint)) s_userToCollateralDeposits;
     mapping(address => uint) s_userToDSCMinted;
+
+    event CollateralTransfered(uint _amountToLiquidator);
 
     modifier onlyPositiveAmount(uint _amount) {
         if (_amount <= 0) revert DSCEngine__ZeroOrNegativeAmount();
@@ -103,7 +105,7 @@ contract DSCEngine {
         uint _amountToBurn,
         address _collateralAddress,
         uint _collateralAmount
-    ) public {
+    ) external {
         burnDSC(_amountToBurn);
         redeemCollateral(_collateralAddress, _collateralAmount);
     }
@@ -138,11 +140,8 @@ contract DSCEngine {
         if (_amount > collateralDeposits) revert DSCEngine__NotEnoughBalance();
 
         s_userToCollateralDeposits[redeemer][_collateralAddress] -= _amount;
-        uint redeemerDSCDebt = s_userToDSCMinted[redeemer];
-        if (
-            redeemerDSCDebt != 0 &&
-            _calculateHealthFactor(redeemer) < HEALTH_FACTOR
-        ) revert DSCEngine__BreakHealthFactor();
+        if (_calculateHealthFactor(redeemer) < HEALTH_FACTOR)
+            revert DSCEngine__BreakHealthFactor();
 
         IERC20 collateralToken = IERC20(_collateralAddress);
         bool isSuccess = collateralToken.transfer(redeemer, _amount);
@@ -153,51 +152,41 @@ contract DSCEngine {
         address _borrower,
         address _collateralAddress,
         uint _debtToCover
-    )
-        public
-        onlyValidCollateral(_collateralAddress)
-        onlyPositiveAmount(_debtToCover)
-    {
+    ) external {
         uint borrowerDebt = s_userToDSCMinted[_borrower];
 
-        if (
-            borrowerDebt == 0 ||
-            _calculateHealthFactor(_borrower) >= HEALTH_FACTOR
-        ) revert DSCEngine__NotSuitableForLiquidation();
+        uint initialHealthFactor = _calculateHealthFactor(_borrower);
+        if (borrowerDebt == 0 || initialHealthFactor >= HEALTH_FACTOR)
+            revert DSCEngine__NotSuitableForLiquidation();
 
         uint collateralAmountToLiquidator = (_debtToCover *
-            LIQUIDATION_MULTIPLIER *
-            FEED_PRECISION) /
+            FEED_PRECISION *
+            LIQUIDATION_MULTIPLIER) /
             (_getChainlinkDataFeedLatestAnswer(
                 s_collateralToPriceFeed[_collateralAddress]
             ) * HF_SCALING_FACTOR);
-
         if (
             collateralAmountToLiquidator >
             s_userToCollateralDeposits[_borrower][_collateralAddress]
         ) revert DSCEngine__NotEnoughBalance();
 
-        uint totalCollateralDepositsInUSD = _getTotalCollateralDepositsInUSD(
-            _borrower
-        );
-        uint finalHealthFactor = (totalCollateralDepositsInUSD -
-            ((_debtToCover * LIQUIDATION_MULTIPLIER) / HF_SCALING_FACTOR)) /
-            (borrowerDebt - _debtToCover);
-        if (_calculateHealthFactor(_borrower) >= finalHealthFactor)
-            revert DSCEngine__HealthFactorNotImproved();
-
-        address liquidator = msg.sender;
-        s_userToDSCMinted[_borrower] -= _debtToCover;
-        _burnDSCFromLiquidator(liquidator, _debtToCover);
-
         s_userToCollateralDeposits[_borrower][
             _collateralAddress
         ] -= collateralAmountToLiquidator;
-        bool isSuccess = IERC20(_collateralAddress).transfer(
-            liquidator,
+        s_userToDSCMinted[_borrower] -= _debtToCover;
+
+        uint finalHealthFactor = _calculateHealthFactor(_borrower);
+        if (initialHealthFactor >= finalHealthFactor)
+            revert DSCEngine__HealthFactorNotImproved();
+
+        IERC20 collateralToken = IERC20(_collateralAddress);
+        bool isSuccess = collateralToken.transfer(
+            msg.sender,
             collateralAmountToLiquidator
         );
+
         if (!isSuccess) revert DSCEngine__TransferError();
+        emit CollateralTransfered(collateralAmountToLiquidator);
     }
 
     function maximumAmountToMintByUser(
@@ -234,11 +223,13 @@ contract DSCEngine {
     }
 
     function _calculateHealthFactor(address _user) private view returns (uint) {
+        if (s_userToDSCMinted[_user] == 0) return type(uint256).max;
+
         uint totalCollateralDepositsInUSD = _getTotalCollateralDepositsInUSD(
             _user
         );
         return
-            (totalCollateralDepositsInUSD * HF_SCALING_FACTOR) /
+            (totalCollateralDepositsInUSD * HF_SCALING_FACTOR * PRECISION) /
             (s_userToDSCMinted[_user] * MIN_COLLATERAL_RATIO);
     }
 

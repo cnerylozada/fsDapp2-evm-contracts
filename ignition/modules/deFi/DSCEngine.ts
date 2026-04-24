@@ -8,16 +8,16 @@ const DSCEngineModule = buildModule("DSCEngineModule", (m) => {
     constructorInputs[CHAINID.HARDHAT]!;
 
   const stablecoinContract = m.contract("Stablecoin", [m.getAccount(0)]);
+  const liquidator = m.getAccount(1);
+  m.call(stablecoinContract, "mint", [liquidator, parseEther("1000")]);
 
   const dscEngineContract = m.contract("DSCEngine", [
     stablecoinContract,
     m.getParameter("_collateralList", _collateralList),
     m.getParameter("_priceFeedAddressList", _priceFeedAddressList),
   ]);
-  m.call(stablecoinContract, "transferOwnership", [dscEngineContract]);
 
-  const liquidator = m.getAccount(1);
-  m.call(stablecoinContract, "mint", [liquidator, parseEther("1000")]);
+  m.call(stablecoinContract, "transferOwnership", [dscEngineContract]);
 
   return { stablecoinContract, dscEngineContract };
 });

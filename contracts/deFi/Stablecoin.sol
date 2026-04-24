@@ -17,7 +17,7 @@ contract Stablecoin is ERC20, ERC20Burnable, Ownable {
     function mint(address to, uint256 amount) public onlyOwner {
         if (amount <= 0) revert Stablecoin__ZeroOrNegativeAmount();
         if (to == address(0)) revert Stablecoin__InvalidAddress();
-        _mint(to, amount);
+        super._mint(to, amount);
     }
 
     function burn(uint256 value) public override onlyOwner {

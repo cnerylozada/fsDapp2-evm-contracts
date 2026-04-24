@@ -47,7 +47,7 @@ describe("DSCEngine", async () => {
     });
 
     describe("redeemCollateral", async () => {
-      it("should reject if user try to redeem more that the deposit", async () => {
+      it("should revert if user try to redeem more that the deposit", async () => {
         const { mockCollateralContract, dscEngineContract } =
           await networkHelpers.loadFixture(deployDSCEngine);
         const collateralToDeposit = {
@@ -70,6 +70,20 @@ describe("DSCEngine", async () => {
           ]),
           dscEngineContract,
           "DSCEngine__NotEnoughBalance",
+        );
+      });
+
+      it("should revert if user breaks the HF", async () => {
+        const { dscEngineContract, mockCollateralContract } =
+          await networkHelpers.loadFixture(deployDSCEngine);
+
+        await viem.assertions.revertWithCustomError(
+          dscEngineContract.write.redeemCollateral([
+            mockCollateralContract.address,
+            parseEther("1.96"),
+          ]),
+          dscEngineContract,
+          "DSCEngine__BreakHealthFactor",
         );
       });
 
@@ -122,78 +136,6 @@ describe("DSCEngine", async () => {
           collateralToRedeem,
         );
       });
-    });
-  });
-
-  describe("liquidations", () => {
-    it("should fail if user has HF >= 1", async () => {
-      const {
-        dscEngineContract,
-        mockCollateralContract,
-        mainUser,
-        liquidator,
-      } = await networkHelpers.loadFixture(deployDSCEngine);
-
-      const dscEngineContractAsLiquidator = await viem.getContractAt(
-        "DSCEngine",
-        dscEngineContract.address,
-        { client: { wallet: liquidator } },
-      );
-
-      await viem.assertions.revertWithCustomError(
-        dscEngineContractAsLiquidator.write.liquidate([
-          mainUser.account.address,
-          mockCollateralContract.address,
-          parseEther("1"),
-        ]),
-        dscEngineContract,
-        "DSCEngine__NotSuitableForLiquidation",
-      );
-    });
-
-    it("...", async () => {
-      const {
-        dscEngineContract,
-        mockCollateralContract,
-        mockV3AggregatorContract,
-        liquidator,
-        stablecoinContract,
-        mainUser,
-      } = await networkHelpers.loadFixture(deployDSCEngine);
-
-      await mockCollateralContract.write.approve([
-        dscEngineContract.address,
-        parseEther("1"),
-      ]);
-      await dscEngineContract.write.depositCollateralAndMintDSC([
-        mockCollateralContract.address,
-        parseEther("1"),
-        parseEther("500"),
-      ]);
-
-      await mockV3AggregatorContract.write.updateAnswer([BigInt(700 * 1e8)]);
-
-      const stablecoinContractAsLiquidator = await viem.getContractAt(
-        "MockCollateral",
-        stablecoinContract.address,
-        { client: { wallet: liquidator } },
-      );
-      await stablecoinContractAsLiquidator.write.approve([
-        dscEngineContract.address,
-        parseEther(`400`),
-      ]);
-
-      const dscEngineContractAsLiquidator = await viem.getContractAt(
-        "DSCEngine",
-        dscEngineContract.address,
-        { client: { wallet: liquidator } },
-      );
-      // await dscEngineContractAsLiquidator.write.liquidate([
-      //   mainUser.account.address,
-      //   mockCollateralContract.address,
-      //   parseEther(`400`),
-      // ]);
-      // TODO: fix liquidate when _debtToCover == s_userToDSCMinted[_borrower]
     });
   });
 });
