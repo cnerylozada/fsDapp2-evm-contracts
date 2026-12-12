@@ -12,6 +12,7 @@
     "viem": "^2.38.2"
   },
   "dependencies": {
+    "@account-abstraction/contracts": "^0.8.0",
     "@chainlink/contracts": "^1.5.0",
     "@chainlink/contracts-ccip": "^1.6.2",
     "@openzeppelin/contracts": "^5.4.0",
