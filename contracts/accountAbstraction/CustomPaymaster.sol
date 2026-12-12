@@ -40,4 +40,13 @@ contract CustomPaymaster is BasePaymaster {
         context = abi.encode(smartAccount);
         validationData = 0;
     }
+
+    // Required: BasePaymaster's default _postOp reverts when validation returns a context.
+    // Empty for now; per-user sponsorship policies will be tracked here.
+    function _postOp(
+        PostOpMode,
+        bytes calldata,
+        uint256,
+        uint256
+    ) internal virtual override {}
 }

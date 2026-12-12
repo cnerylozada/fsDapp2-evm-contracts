@@ -4,6 +4,10 @@ import CounterModule from "../Counter.js";
 
 export default buildModule("CustomPaymasterModule", (m) => {
   const mockEntryPointContract = m.contract("MockEntryPoint");
+  const mockSimpleAccountFactoryContract = m.contract(
+    "MockSimpleAccountFactory",
+    [mockEntryPointContract],
+  );
   const { counter } = m.useModule(CounterModule);
 
   // `uint` is an alias of `uint256`; selectors use the canonical type
@@ -21,6 +25,7 @@ export default buildModule("CustomPaymasterModule", (m) => {
 
   return {
     mockEntryPointContract,
+    mockSimpleAccountFactoryContract,
     counterContract: counter,
     customPaymasterContract,
   };

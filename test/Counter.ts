@@ -41,6 +41,6 @@ describe("Counter", async function () {
       total += event.args.by;
     }
 
-    assert.equal(total, await counter.read.x());
+    assert.equal(total, await counter.read.count());
   });
 });
