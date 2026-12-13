@@ -35,45 +35,70 @@ npx hardhat keystore set <VAR_NAME>
 
 **Stack:** Hardhat 3 Beta, Solidity 0.8.28, TypeScript ESM (`"type": "module"`), viem, Node.js native `node:test` runner, Hardhat Ignition for deployments.
 
-### Contract domains
+### Domain structure
 
-- **`contracts/deFi/`** — Core DeFi protocol: `DSCEngine.sol` (over-collateralized lending engine, 150% collateral ratio) and `Stablecoin.sol` (ERC20, owned by DSCEngine). Chainlink price feeds for collateral valuation. Mock contracts in `contracts/deFi/mocks/` used only in tests.
-- **`contracts/claimNFT/`** — Whitelist-based NFT claiming system: `WhiteListFactory.sol` orchestrates `UsersDB.sol` (user registry) and `NFTOnChain.sol`, using Merkle proofs for eligibility.
-- **`contracts/crossChain/`** — Chainlink CCIP cross-chain NFT minting: `ArbitrumSepoliaSourceMinter.sol` sends messages to `OptimismSepoliaDestinyMinter.sol` which mints NFTs.
-- **`contracts/accountAbstraction/`** — ERC-4337 (`@account-abstraction/contracts` v0.8): `CustomPaymaster.sol` sponsors gas for registered smart accounts calling one function on one contract. `MockEntryPoint.sol` and `MockSimpleAccountFactory.sol` only wrap the npm contracts so Hardhat generates artifacts for them.
-- **`contracts/Utils.sol`** — Shared Solidity utilities.
+Each folder in `contracts/` is a domain (one topic with its own features). A domain is spread over three mirrored folders:
 
-### DSCEngine key mechanics
+- `contracts/<domain>/`: contracts. Test-only mocks sit beside them (`Mock*.sol`) or in `mocks/`.
+- `ignition/modules/<domain>/`: Ignition modules.
+- `test/<domain>/`: `node:test` tests plus a fixture file. Exception: `deFi` tests are in `test/dscEngine/`.
 
-- 150% minimum collateral ratio (`MIN_COLLATERAL_RATIO = 150`)
-- Health factor uses `1e18` as the threshold; below it, position is liquidatable
-- Liquidator receives 120% of debt value in collateral (`LIQUIDATION_MULTIPLIER = 120`)
-- Chainlink feeds have 8 decimals (`FEED_PRECISION = 1e8`); collateral tokens use 18 decimals
+`README.md` documents every domain with the same sections: **Purpose, Contracts, Features, Rules, Ignition modules, Tests, Notes**. Each domain below uses the same headings: **Contracts, Key mechanics, Deployment, Tests**. When a domain's contracts, modules or tests change, update both its README section and its section here. A new domain gets a section in each file with those headings.
 
-### CustomPaymaster key mechanics
+Files directly in `contracts/` are shared or samples: `Utils.sol` (Merkle checks and on-chain token URI, used by `claimNFT` and `crossChain`), `Counter.sol` (sponsored contract in the paymaster tests), `Lock.sol`, `Staking.sol`.
 
-- Extends `BasePaymaster` (Ownable2Step), so the owner is the deployer. The owner is also the member registrar: `registerAccount` is `onlyOwner`.
-- `registerAccount` enforces `i_maxSponsoredUsers`. Accounts can be registered before deployment (counterfactual address).
-- `_validatePaymasterUserOp` decodes `callData[4:]` as SimpleAccount `execute(target, value, data)` and checks, in order: target == `i_sponsoredContract`, value == 0, selector == `i_sponsoredFunctionSelector`, sender registered, sender under `i_maxSponsoredCallsPerUser`. It returns `abi.encode(sender)` as context.
-- `_postOp` must be overridden (the default reverts when a context is returned); it increments the sender's call count.
-- The optimizer is enabled in `hardhat.config.ts` because the EntryPoint is over 24KB without it; deploying it unoptimized reverts with no reason.
+### `deFi`: over-collateralized stablecoin
 
-### Testing pattern
+- **Contracts:** `DSCEngine.sol` (collateral, mint/burn, liquidations) and `Stablecoin.sol` (ERC20, owned by DSCEngine). Test mocks in `contracts/deFi/mocks/`: `MockCollateral`, `MockV3AggregatorWrapper`.
+- **Key mechanics:**
+  - 150% minimum collateral ratio (`MIN_COLLATERAL_RATIO = 150`).
+  - Health factor uses `1e18` as the threshold; below it, the position is liquidatable.
+  - Liquidator receives 120% of debt value in collateral (`LIQUIDATION_MULTIPLIER = 120`), and the liquidation must improve the borrower's health factor.
+  - Chainlink feeds have 8 decimals (`FEED_PRECISION = 1e8`); collateral tokens use 18 decimals.
+- **Deployment:** `ignition/modules/deFi/DSCEngine.ts`. `utils/dscEngine.ts` holds per-chain constructor inputs keyed by the `CHAINID` enum from `utils/utils.ts`. For tests, the module accepts `_collateralList` and `_priceFeedAddressList` as parameters (overriding the hardcoded Hardhat defaults). Mock modules are in `ignition/modules/deFi/mocks/`.
+- **Tests:** each test file imports `deployDSCEngine` from `test/dscEngine/utils.ts`, which deploys via Ignition with mock collateral and a mock Chainlink aggregator.
 
-Tests use `node:test` + `networkHelpers.loadFixture()` for state isolation.
+### `accountAbstraction`: ERC-4337 paymaster
 
-- **dscEngine:** each test file imports `deployDSCEngine` from `test/dscEngine/utils.ts`, which deploys via Ignition with mock collateral and a mock Chainlink aggregator.
-- **accountAbstraction:**
+- **Contracts:** `CustomPaymaster.sol` (`@account-abstraction/contracts` v0.8) sponsors gas for registered smart accounts calling one function on one contract. `MockEntryPoint.sol` and `MockSimpleAccountFactory.sol` only wrap the npm contracts so Hardhat generates artifacts for them.
+- **Key mechanics:**
+  - Extends `BasePaymaster` (Ownable2Step), so the owner is the deployer. The owner is also the member registrar: `registerAccount` is `onlyOwner`.
+  - `registerAccount` enforces `i_maxSponsoredUsers`. Accounts can be registered before deployment (counterfactual address).
+  - `_validatePaymasterUserOp` decodes `callData[4:]` as SimpleAccount `execute(target, value, data)` and checks, in order: target == `i_sponsoredContract`, value == 0, selector == `i_sponsoredFunctionSelector`, sender registered, sender under `i_maxSponsoredCallsPerUser`. It returns `abi.encode(sender)` as context.
+  - `_postOp` must be overridden (the default reverts when a context is returned); it increments the sender's call count.
+  - The optimizer is enabled in `hardhat.config.ts` because the EntryPoint is over 24KB without it; deploying it unoptimized reverts with no reason.
+- **Deployment:** `ignition/modules/accountAbstraction/CustomPaymaster.ts` deploys `MockEntryPoint`, `MockSimpleAccountFactory` and `CustomPaymaster`, sponsoring `incBy(uint256)` with 2 users and 3 calls per user. `_sponsoredContract` is a required parameter with no default. Because it deploys its own EntryPoint, it is for local use and tests.
+- **Tests:**
   - `test/accountAbstraction/fixtures.ts` opens the single `network.connect()` shared by the fixture and the tests, deploys `Counter` and passes its address as the `_sponsoredContract` parameter of `CustomPaymasterModule`.
   - Roles from `getWalletClients()`: `deployer` (owner, funds the paymaster via EntryPoint `depositTo`), `bundler` (calls `handleOps`), `userA`/`userB`/`userC`.
   - `userOperationHelpers.ts` builds and signs (EIP-712) `PackedUserOperation`s.
-  - Call `loadFixture` inside each `it`, not at `describe` level (HHE10901).
   - A paymaster rejection surfaces as EntryPoint `FailedOpWithRevert` ("AA33 reverted"), so tests check it with `assert.rejects`, not custom-error assertions.
   - The paymaster must be funded before `handleOps`, or the EntryPoint fails with AA31 before running the paymaster's checks.
+
+### `claimNFT`: whitelist NFT claiming
+
+- **Contracts:** `WhiteListFactory.sol` deploys a `UsersDB.sol` (user registry), an `NFTOnChain.sol` (ERC-721 coupon) and an `OptimismSepoliaDestinyMinter` per whitelist, and records them.
+- **Key mechanics:**
+  - `claimNFT(proof, user)` checks a Merkle proof of `(walletAddress, chainId)` via `Utils.isUserInList`.
+  - One NFT per wallet; failures revert with `NotAllowedToClaim`.
+  - The token URI is generated on-chain by `Utils`.
+  - Depends on `crossChain`: `WhiteListFactory` imports `OptimismSepoliaDestinyMinter`.
+- **Deployment:** `ignition/modules/claimNFT/NFTOnchain.ts` (hardcoded 3-user list and Merkle root) and `whiteListFactory.ts`.
+- **Tests:** none yet.
+
+### `crossChain`: Chainlink CCIP NFT minting
+
+- **Contracts:** `ArbitrumSepoliaSourceMinter.sol` sends CCIP messages to `OptimismSepoliaDestinyMinter.sol`, which calls `NFTOnChain.claimNFT`. `SourceMinterFactory.sol` deploys source minters.
+- **Key mechanics:**
+  - The source minter checks the Merkle proof before sending.
+  - Fees are paid in LINK from the source minter's own balance.
+  - Router, LINK token and chain selector are hardcoded for Arbitrum Sepolia → Optimism Sepolia, so these contracts do not work on the local Hardhat network.
+- **Deployment:** `ignition/modules/crossChain/sourceMinter.ts` (hardcoded receiver and Merkle root), `sourceMinterFactory.ts`, and `destinyMinter.ts` (uses `NFTOnchainModule`).
+- **Tests:** none yet.
+
+### Testing conventions (all domains)
+
+- Tests use `node:test` + `networkHelpers.loadFixture()` for state isolation.
+- Call `loadFixture` inside each `it`, not at `describe` level (HHE10901).
+- Each domain has a fixture file that deploys it through Ignition, passing environment-specific addresses as module parameters.
 - Keep tests simple: `assert.equal` / `assert.notEqual` / `assert.rejects`; no `WithArgs` assertions; no abbreviations (`userOperation`, `userSmartAccount`).
-
-### Deployment modules
-
-Ignition modules in `ignition/modules/` mirror the contract domains. `utils/dscEngine.ts` holds per-chain constructor inputs keyed by `CHAINID` enum from `utils/utils.ts`. For tests, the module accepts `_collateralList` and `_priceFeedAddressList` as parameters (overriding the hardcoded Hardhat defaults).
-
-`ignition/modules/accountAbstraction/CustomPaymaster.ts` deploys `MockEntryPoint`, `MockSimpleAccountFactory` and `CustomPaymaster`, sponsoring `incBy(uint256)` with 2 users and 3 calls per user. `_sponsoredContract` is a required parameter with no default.
