@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
 
+import {BaseAccount} from "@account-abstraction/contracts/core/BaseAccount.sol";
 import {BasePaymaster} from "@account-abstraction/contracts/core/BasePaymaster.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 
 contract CustomPaymaster is BasePaymaster {
+    error CustomPaymaster__NotAnExecuteCall(bytes4 receivedSelector);
     error CustomPaymaster__AccountAlreadyRegistered(address account);
     error CustomPaymaster__AccountNotRegistered(address account);
     error CustomPaymaster__ContractNotSponsored(address requestedContract);
@@ -63,6 +65,16 @@ contract CustomPaymaster is BasePaymaster {
         override
         returns (bytes memory context, uint256 validationData)
     {
+        // Only sponsor the smart account's execute(target, value, data); executeBatch and others are rejected
+        bytes4 smartAccountFunctionSelector = bytes4(
+            userOperation.callData[:4]
+        );
+        if (smartAccountFunctionSelector != BaseAccount.execute.selector) {
+            revert CustomPaymaster__NotAnExecuteCall(
+                smartAccountFunctionSelector
+            );
+        }
+
         // callData is the smart account's execute(target, value, data) call; skip its 4-byte selector
         (
             address requestedContract,

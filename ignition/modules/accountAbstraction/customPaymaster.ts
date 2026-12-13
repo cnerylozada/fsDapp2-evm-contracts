@@ -1,32 +1,24 @@
 import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
-import { toFunctionSelector } from "viem";
 
 export default buildModule("CustomPaymasterModule", (m) => {
-  const mockEntryPointContract = m.contract("MockEntryPoint");
-
-  const mockSimpleAccountFactoryContract = m.contract(
-    "MockSimpleAccountFactory",
-    [mockEntryPointContract],
-  );
-
+  // The EntryPoint the paymaster pays gas through, chosen by whoever deploys the module
+  const _entryPoint = m.getParameter<string>("_entryPoint");
   // The contract whose calls the paymaster sponsors, chosen by whoever deploys the module
   const _sponsoredContract = m.getParameter<string>("_sponsoredContract");
-  // `uint` is an alias of `uint256`; selectors use the canonical type
-  const _sponsoredFunctionSelector = toFunctionSelector("incBy(uint256)");
+  // The 4-byte selector of the sponsored function; it belongs to the sponsored contract
+  const _sponsoredFunctionSelector = m.getParameter<string>(
+    "_sponsoredFunctionSelector",
+  );
   const _maxSponsoredUser = 2;
   const _maxSponsoredCallsPerUser = 3;
 
   const customPaymasterContract = m.contract("CustomPaymaster", [
-    mockEntryPointContract,
+    _entryPoint,
     _sponsoredContract,
     _sponsoredFunctionSelector,
     _maxSponsoredUser,
     _maxSponsoredCallsPerUser,
   ]);
 
-  return {
-    mockEntryPointContract,
-    mockSimpleAccountFactoryContract,
-    customPaymasterContract,
-  };
+  return { customPaymasterContract };
 });

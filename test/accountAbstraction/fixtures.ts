@@ -1,6 +1,8 @@
 import { network } from "hardhat";
+import { toFunctionSelector } from "viem";
 import CounterModule from "../../ignition/modules/Counter.js";
-import CustomPaymaster from "../../ignition/modules/accountAbstraction/CustomPaymaster.js";
+import AAMocksModule from "../../ignition/modules/accountAbstraction/mocks.js";
+import CustomPaymasterModule from "../../ignition/modules/accountAbstraction/customPaymaster.js";
 
 // One connection shared by the fixture and the tests, so loadFixture
 // snapshots the same network the contracts are deployed on
@@ -20,15 +22,22 @@ export const deployCustomPaymaster = async () => {
   // Counter is the contract the paymaster will sponsor
   const { counter: counterContract } = await ignition.deploy(CounterModule);
 
-  const {
-    mockEntryPointContract,
-    mockSimpleAccountFactoryContract,
-    customPaymasterContract,
-  } = await ignition.deploy(CustomPaymaster, {
-    parameters: {
-      CustomPaymasterModule: { _sponsoredContract: counterContract.address },
+  const { mockEntryPointContract, mockSimpleAccountFactoryContract } =
+    await ignition.deploy(AAMocksModule);
+
+  const { customPaymasterContract } = await ignition.deploy(
+    CustomPaymasterModule,
+    {
+      parameters: {
+        CustomPaymasterModule: {
+          _entryPoint: mockEntryPointContract.address,
+          _sponsoredContract: counterContract.address,
+          // `uint` is an alias of `uint256`; selectors use the canonical type
+          _sponsoredFunctionSelector: toFunctionSelector("incBy(uint256)"),
+        },
+      },
     },
-  });
+  );
 
   const publicClient = await viem.getPublicClient();
 
