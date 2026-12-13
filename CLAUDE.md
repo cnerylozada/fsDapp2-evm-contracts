@@ -54,7 +54,7 @@ npx hardhat keystore set <VAR_NAME>
 
 - Extends `BasePaymaster` (Ownable2Step), so the owner is the deployer. The owner is also the member registrar: `registerAccount` is `onlyOwner`.
 - `registerAccount` enforces `i_maxSponsoredUsers`. Accounts can be registered before deployment (counterfactual address).
-- `_validatePaymasterUserOp` decodes `callData[4:]` as SimpleAccount `execute(target, value, data)` and checks, in order: target == `i_sponsoredContract`, value == 0, selector == `i_sponsoredFunctionSelector`, sender registered, sender under `i_maxSponsoredCallsPerUser`. It returns `abi.encode(sender)` as context.
+- `_validatePaymasterUserOp` first requires `callData[:4] == BaseAccount.execute.selector` (else `NotAnExecuteCall`), then decodes `callData[4:]` as `execute(target, value, data)` and checks, in order: target == `i_sponsoredContract`, value == 0, selector == `i_sponsoredFunctionSelector`, sender registered, sender under `i_maxSponsoredCallsPerUser`. It returns `abi.encode(sender)` as context.
 - `_postOp` must be overridden (the default reverts when a context is returned); it increments the sender's call count.
 - The optimizer is enabled in `hardhat.config.ts` because the EntryPoint is over 24KB without it; deploying it unoptimized reverts with no reason.
 

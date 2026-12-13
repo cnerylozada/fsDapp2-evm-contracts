@@ -108,12 +108,13 @@ Pay the gas of userOperations for a limited group of smart accounts, so users ca
 Set in the constructor: `_entryPoint`, `_sponsoredContract`, `_sponsoredFunctionSelector`, `_maxSponsoredUser`, `_maxSponsoredCallsPerUser`.
 
 - Registration reverts once `_maxSponsoredUser` accounts are registered, or if the account is already registered.
-- `_validatePaymasterUserOp` reads the userOperation's `callData` as the smart account's `execute(target, value, data)` call and checks, in this order:
-  1. `target` is the sponsored contract.
-  2. `value` is 0 (no ETH transfers).
-  3. `data` calls the sponsored function.
-  4. The sender (smart account) is registered.
-  5. The sender has not used up its sponsored calls.
+- `_validatePaymasterUserOp` checks the userOperation's `callData`, in this order:
+  1. It calls the smart account's `execute(target, value, data)` (`executeBatch` and other functions are not sponsored).
+  2. `target` is the sponsored contract.
+  3. `value` is 0 (no ETH transfers).
+  4. `data` calls the sponsored function.
+  5. The sender (smart account) is registered.
+  6. The sender has not used up its sponsored calls.
 - If any check fails the paymaster reverts and the EntryPoint rejects the userOperation (`AA33 reverted`).
 - After a sponsored call runs, `_postOp` counts it toward the account's limit.
 - The owner is the deployer (Ownable2Step). It can be handed to a backend wallet with `transferOwnership` + `acceptOwnership`.
