@@ -6,11 +6,25 @@ import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 
 contract CustomPaymaster is BasePaymaster {
+    error CustomPaymaster__AccountAlreadyRegistered(address account);
+    error CustomPaymaster__AccountNotRegistered(address account);
+    error CustomPaymaster__ContractNotSponsored(address requestedContract);
+    error CustomPaymaster__ETHTransferNotSponsored(uint256 requestedEthValue);
+    error CustomPaymaster__FunctionNotSponsored(
+        bytes4 requestedFunctionSelector
+    );
+    error CustomPaymaster__SponsoredUsersLimitReached();
+    error CustomPaymaster__SponsoredCallsLimitReached();
+
     address public immutable i_sponsoredContract;
     bytes4 public immutable i_sponsoredFunctionSelector;
 
     uint256 public immutable i_maxSponsoredUsers;
     uint256 public immutable i_maxSponsoredCallsPerUser;
+
+    uint256 public s_numberOfUsers;
+    mapping(address => bool) public s_accountToIsRegistered;
+    mapping(address => uint256) public s_accountToNumberOfCalls;
 
     constructor(
         IEntryPoint _entryPoint,
@@ -25,28 +39,80 @@ contract CustomPaymaster is BasePaymaster {
         i_maxSponsoredCallsPerUser = _maxSponsoredCallsPerUser;
     }
 
+    // Called by the owner (the backend's wallet) to add a smart account as a sponsored member
+    function registerAccount(address account) external onlyOwner {
+        if (s_numberOfUsers == i_maxSponsoredUsers) {
+            revert CustomPaymaster__SponsoredUsersLimitReached();
+        }
+
+        bool isRegistered = s_accountToIsRegistered[account];
+        if (isRegistered) {
+            revert CustomPaymaster__AccountAlreadyRegistered(account);
+        }
+        s_accountToIsRegistered[account] = true;
+        s_numberOfUsers += 1;
+    }
+
     function _validatePaymasterUserOp(
         PackedUserOperation calldata userOperation,
-        bytes32 userOpHash,
-        uint256 maxCost
+        bytes32,
+        uint256
     )
         internal
         virtual
         override
         returns (bytes memory context, uint256 validationData)
     {
+        // callData is the smart account's execute(target, value, data) call; skip its 4-byte selector
+        (
+            address requestedContract,
+            uint256 requestedEthValue,
+            bytes memory innerCallData
+        ) = abi.decode(userOperation.callData[4:], (address, uint256, bytes));
+
+        if (requestedContract != i_sponsoredContract) {
+            revert CustomPaymaster__ContractNotSponsored(requestedContract);
+        }
+        if (requestedEthValue > 0) {
+            revert CustomPaymaster__ETHTransferNotSponsored(requestedEthValue);
+        }
+
+        bytes4 requestedFunctionSelector = innerCallData.length >= 4
+            ? bytes4(innerCallData)
+            : bytes4("");
+        if (requestedFunctionSelector != i_sponsoredFunctionSelector) {
+            revert CustomPaymaster__FunctionNotSponsored(
+                requestedFunctionSelector
+            );
+        }
+
         address smartAccount = userOperation.sender;
+
+        bool isRegistered = s_accountToIsRegistered[smartAccount];
+        if (!isRegistered) {
+            revert CustomPaymaster__AccountNotRegistered(smartAccount);
+        }
+
+        if (
+            s_accountToNumberOfCalls[smartAccount] == i_maxSponsoredCallsPerUser
+        ) {
+            revert CustomPaymaster__SponsoredCallsLimitReached();
+        }
 
         context = abi.encode(smartAccount);
         validationData = 0;
     }
 
     // Required: BasePaymaster's default _postOp reverts when validation returns a context.
-    // Empty for now; per-user sponsorship policies will be tracked here.
+    // Runs after the sponsored call and counts it toward the account's call limit.
     function _postOp(
         PostOpMode,
-        bytes calldata,
+        bytes calldata context,
         uint256,
         uint256
-    ) internal virtual override {}
+    ) internal virtual override {
+        address sponsoredSmartAccount = abi.decode(context, (address));
+
+        s_accountToNumberOfCalls[sponsoredSmartAccount] += 1;
+    }
 }

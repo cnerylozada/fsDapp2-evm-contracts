@@ -66,6 +66,50 @@ describe("CustomPaymaster", async () => {
   });
 
   describe("First UserOperation", async () => {
+    it("should reject the userOperation of a smart account that is not registered", async () => {
+      const {
+        counterContract,
+        mockEntryPointContract,
+        mockSimpleAccountFactoryContract,
+        customPaymasterContract,
+        bundler,
+        userA,
+        publicClient,
+      } = await networkHelpers.loadFixture(deployCustomPaymaster);
+
+      await mockEntryPointContract.write.depositTo(
+        [customPaymasterContract.address],
+        { value: parseEther("1") },
+      );
+
+      // The deployer never registers userA's smart account
+      const userOperation = await buildUserOperation({
+        publicClient,
+        entryPoint: mockEntryPointContract.address,
+        factory: mockSimpleAccountFactoryContract.address,
+        paymaster: customPaymasterContract.address,
+        owner: userA.account.address,
+        target: counterContract.address,
+        data: encodeFunctionData({
+          abi: counterContract.abi,
+          functionName: "incBy",
+          args: [1n],
+        }),
+      });
+      const signedUserOperation = await signUserOperation({
+        walletClient: userA,
+        entryPoint: mockEntryPointContract.address,
+        userOperation,
+      });
+
+      await assert.rejects(
+        mockEntryPointContract.write.handleOps(
+          [[signedUserOperation], bundler.account.address],
+          { account: bundler.account },
+        ),
+      );
+    });
+
     it("should deploy the user's smart account and call incBy, paid by the paymaster", async () => {
       const {
         counterContract,
@@ -73,7 +117,7 @@ describe("CustomPaymaster", async () => {
         mockSimpleAccountFactoryContract,
         customPaymasterContract,
         bundler,
-        user,
+        userA,
         publicClient,
       } = await networkHelpers.loadFixture(deployCustomPaymaster);
 
@@ -90,24 +134,27 @@ describe("CustomPaymaster", async () => {
 
       // 2. The user only signs, so their ETH balance must not change
       const userBalanceBefore = await publicClient.getBalance({
-        address: user.account.address,
+        address: userA.account.address,
       });
       // 3. Counterfactual address of the smart account (not deployed yet)
       const userSmartAccount = await getSmartAccountAddress(
         publicClient,
         mockSimpleAccountFactoryContract.address,
-        user.account.address,
+        userA.account.address,
       );
       assert.equal(await publicClient.getCode({ address: userSmartAccount }), undefined);
 
-      // 4. Build the userOperation: smart account calls counter.incBy(1).
+      // 4. The deployer (paymaster owner) registers the smart account as a sponsored member
+      await customPaymasterContract.write.registerAccount([userSmartAccount]);
+
+      // 5. Build the userOperation: smart account calls counter.incBy(1).
       // First userOperation of this account, so it carries the initCode that deploys it
       const userOperation = await buildUserOperation({
         publicClient,
         entryPoint: mockEntryPointContract.address,
         factory: mockSimpleAccountFactoryContract.address,
         paymaster: customPaymasterContract.address,
-        owner: user.account.address,
+        owner: userA.account.address,
         target: counterContract.address,
         data: encodeFunctionData({
           abi: counterContract.abi,
@@ -117,20 +164,20 @@ describe("CustomPaymaster", async () => {
       });
       assert.notEqual(userOperation.initCode, "0x");
 
-      // 5. The user signs it
+      // 6. The user signs it
       const signedUserOperation = await signUserOperation({
-        walletClient: user,
+        walletClient: userA,
         entryPoint: mockEntryPointContract.address,
         userOperation,
       });
 
-      // 6. The bundler submits the op and is the beneficiary of the gas refund
+      // 7. The bundler submits the op and is the beneficiary of the gas refund
       await mockEntryPointContract.write.handleOps(
         [[signedUserOperation], bundler.account.address],
         { account: bundler.account },
       );
 
-      // 7. The account exists and the user is its owner (admin)
+      // 8. The account exists and the user is its owner (admin)
       assert.notEqual(
         await publicClient.getCode({ address: userSmartAccount }),
         undefined,
@@ -140,14 +187,14 @@ describe("CustomPaymaster", async () => {
         abi: simpleAccountAbi,
         functionName: "owner",
       });
-      assert.equal(getAddress(accountOwner), getAddress(user.account.address));
+      assert.equal(getAddress(accountOwner), getAddress(userA.account.address));
 
       // The sponsored call went through
       assert.equal(await counterContract.read.count(), countBefore + 1n);
 
       // Neither the user nor their smart account paid anything
       assert.equal(
-        await publicClient.getBalance({ address: user.account.address }),
+        await publicClient.getBalance({ address: userA.account.address }),
         userBalanceBefore,
       );
       assert.equal(await publicClient.getBalance({ address: userSmartAccount }), 0n);

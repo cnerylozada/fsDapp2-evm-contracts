@@ -1,4 +1,5 @@
 import { network } from "hardhat";
+import CounterModule from "../../ignition/modules/Counter.js";
 import CustomPaymaster from "../../ignition/modules/accountAbstraction/CustomPaymaster.js";
 
 // One connection shared by the fixture and the tests, so loadFixture
@@ -12,15 +13,22 @@ export const deployCustomPaymaster = async () => {
   // deployer: deploys the contracts (Ignition uses the first account by default)
   //           and funds the paymaster's deposit on the EntryPoint
   // bundler:  submits userOps through handleOps
-  // user:     signs userOps and owns the smart account
-  const [deployer, bundler, user] = await viem.getWalletClients();
+  // userA, userB, userC: sign userOps and own their smart accounts
+  const [deployer, bundler, userA, userB, userC] =
+    await viem.getWalletClients();
+
+  // Counter is the contract the paymaster will sponsor
+  const { counter: counterContract } = await ignition.deploy(CounterModule);
 
   const {
-    counterContract,
     mockEntryPointContract,
     mockSimpleAccountFactoryContract,
     customPaymasterContract,
-  } = await ignition.deploy(CustomPaymaster);
+  } = await ignition.deploy(CustomPaymaster, {
+    parameters: {
+      CustomPaymasterModule: { _sponsoredContract: counterContract.address },
+    },
+  });
 
   const publicClient = await viem.getPublicClient();
 
@@ -31,7 +39,9 @@ export const deployCustomPaymaster = async () => {
     customPaymasterContract,
     deployer,
     bundler,
-    user,
+    userA,
+    userB,
+    userC,
     publicClient,
   };
 };
