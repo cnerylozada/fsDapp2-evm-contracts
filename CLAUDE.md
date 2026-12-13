@@ -40,6 +40,7 @@ npx hardhat keystore set <VAR_NAME>
 - **`contracts/deFi/`** — Core DeFi protocol: `DSCEngine.sol` (over-collateralized lending engine, 150% collateral ratio) and `Stablecoin.sol` (ERC20, owned by DSCEngine). Chainlink price feeds for collateral valuation. Mock contracts in `contracts/deFi/mocks/` used only in tests.
 - **`contracts/claimNFT/`** — Whitelist-based NFT claiming system: `WhiteListFactory.sol` orchestrates `UsersDB.sol` (user registry) and `NFTOnChain.sol`, using Merkle proofs for eligibility.
 - **`contracts/crossChain/`** — Chainlink CCIP cross-chain NFT minting: `ArbitrumSepoliaSourceMinter.sol` sends messages to `OptimismSepoliaDestinyMinter.sol` which mints NFTs.
+- **`contracts/accountAbstraction/`** — ERC-4337 (`@account-abstraction/contracts` v0.8): `CustomPaymaster.sol` sponsors gas for registered smart accounts calling one function on one contract. `MockEntryPoint.sol` and `MockSimpleAccountFactory.sol` only wrap the npm contracts so Hardhat generates artifacts for them.
 - **`contracts/Utils.sol`** — Shared Solidity utilities.
 
 ### DSCEngine key mechanics
@@ -49,10 +50,30 @@ npx hardhat keystore set <VAR_NAME>
 - Liquidator receives 120% of debt value in collateral (`LIQUIDATION_MULTIPLIER = 120`)
 - Chainlink feeds have 8 decimals (`FEED_PRECISION = 1e8`); collateral tokens use 18 decimals
 
+### CustomPaymaster key mechanics
+
+- Extends `BasePaymaster` (Ownable2Step), so the owner is the deployer. The owner is also the member registrar: `registerAccount` is `onlyOwner`.
+- `registerAccount` enforces `i_maxSponsoredUsers`. Accounts can be registered before deployment (counterfactual address).
+- `_validatePaymasterUserOp` decodes `callData[4:]` as SimpleAccount `execute(target, value, data)` and checks, in order: target == `i_sponsoredContract`, value == 0, selector == `i_sponsoredFunctionSelector`, sender registered, sender under `i_maxSponsoredCallsPerUser`. It returns `abi.encode(sender)` as context.
+- `_postOp` must be overridden (the default reverts when a context is returned); it increments the sender's call count.
+- The optimizer is enabled in `hardhat.config.ts` because the EntryPoint is over 24KB without it; deploying it unoptimized reverts with no reason.
+
 ### Testing pattern
 
-Tests use `node:test` + `networkHelpers.loadFixture()` for state isolation. Each test file imports `deployDSCEngine` from `test/dscEngine/utils.ts`, which deploys via Ignition with mock collateral and a mock Chainlink aggregator.
+Tests use `node:test` + `networkHelpers.loadFixture()` for state isolation.
+
+- **dscEngine:** each test file imports `deployDSCEngine` from `test/dscEngine/utils.ts`, which deploys via Ignition with mock collateral and a mock Chainlink aggregator.
+- **accountAbstraction:**
+  - `test/accountAbstraction/fixtures.ts` opens the single `network.connect()` shared by the fixture and the tests, deploys `Counter` and passes its address as the `_sponsoredContract` parameter of `CustomPaymasterModule`.
+  - Roles from `getWalletClients()`: `deployer` (owner, funds the paymaster via EntryPoint `depositTo`), `bundler` (calls `handleOps`), `userA`/`userB`/`userC`.
+  - `userOperationHelpers.ts` builds and signs (EIP-712) `PackedUserOperation`s.
+  - Call `loadFixture` inside each `it`, not at `describe` level (HHE10901).
+  - A paymaster rejection surfaces as EntryPoint `FailedOpWithRevert` ("AA33 reverted"), so tests check it with `assert.rejects`, not custom-error assertions.
+  - The paymaster must be funded before `handleOps`, or the EntryPoint fails with AA31 before running the paymaster's checks.
+- Keep tests simple: `assert.equal` / `assert.notEqual` / `assert.rejects`; no `WithArgs` assertions; no abbreviations (`userOperation`, `userSmartAccount`).
 
 ### Deployment modules
 
 Ignition modules in `ignition/modules/` mirror the contract domains. `utils/dscEngine.ts` holds per-chain constructor inputs keyed by `CHAINID` enum from `utils/utils.ts`. For tests, the module accepts `_collateralList` and `_priceFeedAddressList` as parameters (overriding the hardcoded Hardhat defaults).
+
+`ignition/modules/accountAbstraction/CustomPaymaster.ts` deploys `MockEntryPoint`, `MockSimpleAccountFactory` and `CustomPaymaster`, sponsoring `incBy(uint256)` with 2 users and 3 calls per user. `_sponsoredContract` is a required parameter with no default.
