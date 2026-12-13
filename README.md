@@ -93,8 +93,8 @@ Pay the gas of userOperations for a limited group of smart accounts, so users ca
 | Contract                   | Role                                                              |
 | -------------------------- | ----------------------------------------------------------------- |
 | `CustomPaymaster`          | Paymaster (extends `BasePaymaster`) that checks and sponsors userOperations |
-| `MockEntryPoint`           | npm `EntryPoint` wrapper, so Hardhat generates its artifact       |
-| `MockSimpleAccountFactory` | npm `SimpleAccountFactory` wrapper; deploys users' `SimpleAccount`s |
+| `mocks/MockEntryPoint`     | npm `EntryPoint` wrapper, so Hardhat generates its artifact       |
+| `mocks/MockSimpleAccountFactory` | npm `SimpleAccountFactory` wrapper; deploys users' `SimpleAccount`s |
 
 **Features**
 
@@ -121,26 +121,31 @@ Set in the constructor: `_entryPoint`, `_sponsoredContract`, `_sponsoredFunction
 
 **Ignition modules** (`ignition/modules/accountAbstraction/`)
 
-- `CustomPaymaster.ts`: deploys `MockEntryPoint`, `MockSimpleAccountFactory` and `CustomPaymaster`, sponsoring `incBy(uint256)` with 2 users and 3 calls per user. Parameter: `_sponsoredContract` (required, no default).
+- `customPaymaster.ts`: deploys `CustomPaymaster` with 2 users and 3 calls per user. Parameters: `_entryPoint`, `_sponsoredContract` and `_sponsoredFunctionSelector` (all required, no default).
+- `mocks.ts`: deploys `MockEntryPoint` and `MockSimpleAccountFactory`, for local deployments and tests.
 
 ```ts
 await ignition.deploy(CustomPaymaster, {
   parameters: {
-    CustomPaymasterModule: { _sponsoredContract: counterContract.address },
+    CustomPaymasterModule: {
+      _entryPoint: mockEntryPointContract.address,
+      _sponsoredContract: counterContract.address,
+      _sponsoredFunctionSelector: toFunctionSelector("incBy(uint256)"),
+    },
   },
 });
 ```
 
 **Tests** (`test/accountAbstraction/`)
 
-- `fixtures.ts` deploys `Counter` and passes its address as `_sponsoredContract`. Roles: `deployer` (owns and funds the paymaster), `bundler` (submits `handleOps`), `userA` / `userB` / `userC` (sign userOperations and own smart accounts).
+- `fixtures.ts` deploys `Counter` and the mocks, then passes the mock EntryPoint address, Counter's address and the `incBy(uint256)` selector as `_entryPoint`, `_sponsoredContract` and `_sponsoredFunctionSelector`. Roles: `deployer` (owns and funds the paymaster), `bundler` (submits `handleOps`), `userA` / `userB` / `userC` (sign userOperations and own smart accounts).
 - `userOperationHelpers.ts` gets the smart account address, builds a `PackedUserOperation` (with `initCode` and `paymasterAndData`) and signs its EIP-712 hash.
 - `customPaymaster.ts`: deployment; a userOperation from an unregistered account is rejected; a registered account's first userOperation deploys the account and calls `incBy`, paid from the paymaster's deposit while the user's balance stays the same.
 - `customPaymasterPolicies.ts`: rejects `decBy` instead of `incBy`, a call over the per-user limit, and registering more than the max number of users.
 
 **Notes**
 
-- The module deploys its own `MockEntryPoint`, so it is for local deployments and tests. A live network needs the canonical EntryPoint instead.
+- `mocks.ts` is only for local deployments and tests. On a live network, pass the canonical EntryPoint address as `_entryPoint`.
 - The optimizer is enabled in `hardhat.config.ts`: without it the EntryPoint is over the 24KB contract size limit and its deployment reverts.
 
 ---
@@ -272,7 +277,7 @@ npx hardhat ignition deploy ignition/modules/deFi/DSCEngine.ts
 npx hardhat ignition deploy --network sepolia ignition/modules/deFi/DSCEngine.ts
 ```
 
-Modules that take parameters (such as `CustomPaymasterModule`'s `_sponsoredContract`) need them passed with `--parameters <file.json>`.
+Modules that take parameters (such as `CustomPaymasterModule`'s `_entryPoint`, `_sponsoredContract` and `_sponsoredFunctionSelector`) need them passed with `--parameters <file.json>`.
 
 ## Adding a domain
 
