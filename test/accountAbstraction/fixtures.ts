@@ -8,7 +8,7 @@ import CustomPaymasterModule from "../../ignition/modules/accountAbstraction/cus
 // snapshots the same network the contracts are deployed on
 const { networkHelpers, viem, ignition } = await network.connect();
 
-export { networkHelpers };
+export { networkHelpers, viem, ignition };
 
 export const deployCustomPaymaster = async () => {
   // Roles:
@@ -34,6 +34,8 @@ export const deployCustomPaymaster = async () => {
           _sponsoredContract: counterContract.address,
           // `uint` is an alias of `uint256`; selectors use the canonical type
           _sponsoredFunctionSelector: toFunctionSelector("incBy(uint256)"),
+          _maxSponsoredUser: 2,
+          _maxSponsoredCallsPerUser: 3,
         },
       },
     },

@@ -9,8 +9,11 @@ export default buildModule("CustomPaymasterModule", (m) => {
   const _sponsoredFunctionSelector = m.getParameter<string>(
     "_sponsoredFunctionSelector",
   );
-  const _maxSponsoredUser = 2;
-  const _maxSponsoredCallsPerUser = 3;
+  // How many accounts can be registered, and how many calls each one gets sponsored
+  const _maxSponsoredUser = m.getParameter<number>("_maxSponsoredUser");
+  const _maxSponsoredCallsPerUser = m.getParameter<number>(
+    "_maxSponsoredCallsPerUser",
+  );
 
   const customPaymasterContract = m.contract("CustomPaymaster", [
     _entryPoint,
