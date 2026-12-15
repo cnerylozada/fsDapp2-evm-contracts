@@ -6,6 +6,10 @@ import {BasePaymaster} from "@account-abstraction/contracts/core/BasePaymaster.s
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 
+/// @title CustomPaymaster
+/// @notice Sponsors gas for registered smart accounts calling one function on one contract.
+/// @dev ERC-4337 v0.8 paymaster. The owner (deployer) registers accounts and funds the deposit
+/// on the EntryPoint. Limits the number of users and the number of sponsored calls per user.
 contract CustomPaymaster is BasePaymaster {
     error CustomPaymaster__NotAnExecuteCall(bytes4 receivedSelector);
     error CustomPaymaster__AccountAlreadyRegistered(address account);
@@ -28,6 +32,11 @@ contract CustomPaymaster is BasePaymaster {
     mapping(address => bool) public s_accountToIsRegistered;
     mapping(address => uint256) public s_accountToNumberOfCalls;
 
+    /// @param _entryPoint The ERC-4337 EntryPoint this paymaster works with.
+    /// @param _sponsoredContract The only contract whose calls are sponsored.
+    /// @param _sponsoredFunctionSelector The only function selector on that contract that is sponsored.
+    /// @param _maxSponsoredUser Maximum number of smart accounts that can be registered.
+    /// @param _maxSponsoredCallsPerUser Maximum number of sponsored calls per smart account.
     constructor(
         IEntryPoint _entryPoint,
         address _sponsoredContract,
@@ -41,7 +50,9 @@ contract CustomPaymaster is BasePaymaster {
         i_maxSponsoredCallsPerUser = _maxSponsoredCallsPerUser;
     }
 
-    // Called by the owner (the backend's wallet) to add a smart account as a sponsored member
+    /// @notice Adds a smart account as a sponsored member.
+    /// @dev Only the owner (the backend's wallet). The account can be counterfactual (not yet deployed).
+    /// @param account The smart account address to sponsor.
     function registerAccount(address account) external onlyOwner {
         if (s_numberOfUsers == i_maxSponsoredUsers) {
             revert CustomPaymaster__SponsoredUsersLimitReached();
@@ -55,6 +66,9 @@ contract CustomPaymaster is BasePaymaster {
         s_numberOfUsers += 1;
     }
 
+    /// @dev Called by the EntryPoint before the operation runs. Reverts unless the operation is
+    /// execute(sponsoredContract, 0, sponsoredFunction(...)) from a registered account under its call limit.
+    /// Returns the sender as context so _postOp can count the call.
     function _validatePaymasterUserOp(
         PackedUserOperation calldata userOperation,
         bytes32,
@@ -115,8 +129,8 @@ contract CustomPaymaster is BasePaymaster {
         validationData = 0;
     }
 
-    // Required: BasePaymaster's default _postOp reverts when validation returns a context.
-    // Runs after the sponsored call and counts it toward the account's call limit.
+    /// @dev Required: BasePaymaster's default _postOp reverts when validation returns a context.
+    /// Runs after the sponsored call and counts it toward the account's call limit.
     function _postOp(
         PostOpMode,
         bytes calldata context,
