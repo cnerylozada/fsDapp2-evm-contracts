@@ -17,7 +17,7 @@ The one exception: the `deFi` tests live in `test/dscEngine/`.
 | Domain                                                | Topic                                              | Tests |
 | ----------------------------------------------------- | -------------------------------------------------- | ----- |
 | [`deFi`](#defi-over-collateralized-stablecoin)        | Over-collateralized stablecoin with Chainlink feeds | ✅ `test/dscEngine/` |
-| [`accountAbstraction`](#accountabstraction-erc-4337-paymaster) | ERC-4337 paymaster that sponsors gas      | ✅ `test/accountAbstraction/` |
+| [`accountAbstraction`](#accountabstraction-erc-4337-paymaster-and-farm-records) | ERC-4337 paymaster that sponsors gas, and tamper-evident `FarmRecords` | ✅ `test/accountAbstraction/` |
 | [`claimNFT`](#claimnft-whitelist-nft-claiming)        | Whitelist NFT claiming with Merkle proofs          | — |
 | [`crossChain`](#crosschain-ccip-nft-minting)          | Chainlink CCIP minting from Arbitrum Sepolia to Optimism Sepolia | — |
 
@@ -82,7 +82,7 @@ Users lock ERC-20 collateral and mint a USD-pegged stablecoin against it, priced
 
 ---
 
-### `accountAbstraction`: ERC-4337 paymaster
+### `accountAbstraction`: ERC-4337 paymaster and farm records
 
 **Purpose**
 
@@ -93,6 +93,7 @@ Pay the gas of userOperations for a limited group of smart accounts, so users ca
 | Contract                   | Role                                                              |
 | -------------------------- | ----------------------------------------------------------------- |
 | `CustomPaymaster`          | Paymaster (extends `BasePaymaster`) that checks and sponsors userOperations |
+| `FarmRecords`              | Stores a hash per `[caller][recordId]` so data kept off-chain can be verified later |
 | `mocks/MockEntryPoint`     | npm `EntryPoint` wrapper, so Hardhat generates its artifact       |
 | `mocks/MockSimpleAccountFactory` | npm `SimpleAccountFactory` wrapper; deploys users' `SimpleAccount`s |
 
@@ -101,6 +102,7 @@ Pay the gas of userOperations for a limited group of smart accounts, so users ca
 - The owner registers smart accounts as sponsored members: `registerAccount(account)` (`onlyOwner`). An account can be registered before it is deployed, because its address is known in advance.
 - Registered accounts send userOperations that the paymaster pays for. The user and their smart account spend no ETH.
 - The first userOperation can also deploy the smart account (through `initCode`).
+- `FarmRecords.record(recordId, canonicalHash)` stores the hash and block time under the caller. `verifyRecord(user, recordId, canonicalHash)` returns `true` only if that record exists with that hash.
 - The paymaster is funded through the EntryPoint: `entryPoint.depositTo(paymaster)` (or the paymaster's `deposit()`), checked with `entryPoint.balanceOf(paymaster)`.
 
 **Rules**
@@ -116,12 +118,14 @@ Set in the constructor: `_entryPoint`, `_sponsoredContract`, `_sponsoredFunction
   5. The sender (smart account) is registered.
   6. The sender has not used up its sponsored calls.
 - If any check fails the paymaster reverts and the EntryPoint rejects the userOperation (`AA33 reverted`).
+- `FarmRecords` records are write-once: a second `record` with the same `recordId` from the same caller reverts (`AlreadyRecorded`). Other callers cannot touch the record, because the key includes `msg.sender`. Anyone can write under their own address; the contract has no access gate. For a sponsored call, `msg.sender` is the user's smart account.
 - After a sponsored call runs, `_postOp` counts it toward the account's limit.
 - The owner is the deployer (Ownable2Step). It can be handed to a backend wallet with `transferOwnership` + `acceptOwnership`.
 
 **Ignition modules** (`ignition/modules/accountAbstraction/`)
 
 - `customPaymaster.ts`: deploys `CustomPaymaster`. Parameters: `_entryPoint`, `_sponsoredContract`, `_sponsoredFunctionSelector`, `_maxSponsoredUser` and `_maxSponsoredCallsPerUser` (all required, no default).
+- `farmRecords.ts`: deploys `FarmRecords` (no parameters).
 - `mocks.ts`: deploys `MockEntryPoint` and `MockSimpleAccountFactory`, for local deployments and tests.
 
 ```ts
@@ -144,9 +148,11 @@ await ignition.deploy(CustomPaymaster, {
 - `userOperationHelpers.ts` gets the smart account address, builds a `PackedUserOperation` (with `initCode` and `paymasterAndData`) and signs its EIP-712 hash.
 - `customPaymaster.ts`: deployment; a userOperation from an unregistered account is rejected; a registered account's first userOperation deploys the account and calls `incBy`, paid from the paymaster's deposit while the user's balance stays the same.
 - `customPaymasterPolicies.ts`: rejects `decBy` instead of `incBy`, a call over the per-user limit, and registering more than the max number of users.
+- `farmRecords.ts` (own `deployFarmRecords`, using the connection exported by `fixtures.ts`): the canonical JSON hashes to the expected `keccak256(stringToBytes(json))`; a recorded hash verifies and a tampered one does not; overwriting is rejected; another user cannot touch a record; an unrecorded record does not verify.
 
 **Notes**
 
+- The hash is computed off-chain over the exact JSON string, so the app must serialize it the same way every time (same key order, no extra whitespace).
 - `mocks.ts` is only for local deployments and tests. On a live network, pass the canonical EntryPoint address as `_entryPoint`.
 - The optimizer is enabled in `hardhat.config.ts`: without it the EntryPoint is over the 24KB contract size limit and its deployment reverts.
 
