@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.28;
 
-import {BaseAccount} from "@account-abstraction/contracts/core/BaseAccount.sol";
 import {BasePaymaster} from "@account-abstraction/contracts/core/BasePaymaster.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 
 /// @title CustomPaymaster
 /// @notice Sponsors gas for registered smart accounts calling one function on one contract.
-/// @dev ERC-4337 v0.8 paymaster. The owner (deployer) registers accounts and funds the deposit
+/// @dev ERC-4337 v0.7 paymaster. The owner (deployer) registers accounts and funds the deposit
 /// on the EntryPoint. Limits the number of users and the number of sponsored calls per user.
 contract CustomPaymaster is BasePaymaster {
     error CustomPaymaster__NotAnExecuteCall(bytes4 receivedSelector);
@@ -22,6 +21,11 @@ contract CustomPaymaster is BasePaymaster {
     error CustomPaymaster__SponsoredUsersLimitReached();
     error CustomPaymaster__SponsoredCallsLimitReached();
 
+    /// @dev Selector of the smart account's execute(target, value, data). Defined here because
+    /// v0.7 BaseAccount has no execute; SimpleAccount and thirdweb's account use this signature.
+    bytes4 private constant EXECUTE_SELECTOR =
+        bytes4(keccak256("execute(address,uint256,bytes)"));
+
     address public immutable i_sponsoredContract;
     bytes4 public immutable i_sponsoredFunctionSelector;
 
@@ -32,7 +36,7 @@ contract CustomPaymaster is BasePaymaster {
     mapping(address => bool) public s_accountToIsRegistered;
     mapping(address => uint256) public s_accountToNumberOfCalls;
 
-    /// @param _entryPoint The ERC-4337 EntryPoint this paymaster works with.
+    /// @param _entryPoint The ERC-4337 EntryPoint v0.7 this paymaster works with.
     /// @param _sponsoredContract The only contract whose calls are sponsored.
     /// @param _sponsoredFunctionSelector The only function selector on that contract that is sponsored.
     /// @param _maxSponsoredUser Maximum number of smart accounts that can be registered.
@@ -83,7 +87,7 @@ contract CustomPaymaster is BasePaymaster {
         bytes4 smartAccountFunctionSelector = bytes4(
             userOperation.callData[:4]
         );
-        if (smartAccountFunctionSelector != BaseAccount.execute.selector) {
+        if (smartAccountFunctionSelector != EXECUTE_SELECTOR) {
             revert CustomPaymaster__NotAnExecuteCall(
                 smartAccountFunctionSelector
             );

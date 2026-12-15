@@ -97,6 +97,7 @@ describe("CustomPaymaster", async () => {
         }),
       });
       const signedUserOperation = await signUserOperation({
+        publicClient,
         walletClient: userA,
         entryPoint: mockEntryPointContract.address,
         userOperation,
@@ -166,6 +167,7 @@ describe("CustomPaymaster", async () => {
 
       // 6. The user signs it
       const signedUserOperation = await signUserOperation({
+        publicClient,
         walletClient: userA,
         entryPoint: mockEntryPointContract.address,
         userOperation,

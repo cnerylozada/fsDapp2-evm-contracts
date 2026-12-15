@@ -50,6 +50,7 @@ const sendIncByUserOperation = async (
   });
 
   const signedUserOperation = await signUserOperation({
+    publicClient,
     walletClient: signer,
     entryPoint: mockEntryPointContract.address,
     userOperation,
@@ -97,6 +98,7 @@ describe("CustomPaymaster policies", async () => {
       });
 
       const signedUserOperation = await signUserOperation({
+        publicClient,
         walletClient: userA,
         entryPoint: mockEntryPointContract.address,
         userOperation,

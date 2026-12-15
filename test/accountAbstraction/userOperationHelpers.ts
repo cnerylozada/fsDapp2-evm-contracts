@@ -24,6 +24,8 @@ const simpleAccountFactoryAbi = parseAbi([
 
 const entryPointAbi = parseAbi([
   "function getNonce(address sender, uint192 key) view returns (uint256)",
+  "struct PackedUserOperation { address sender; uint256 nonce; bytes initCode; bytes callData; bytes32 accountGasLimits; uint256 preVerificationGas; bytes32 gasFees; bytes paymasterAndData; bytes signature; }",
+  "function getUserOpHash(PackedUserOperation userOp) view returns (bytes32)",
 ]);
 
 type PackedUserOperation = {
@@ -131,40 +133,29 @@ export const buildUserOperation = async ({
   };
 };
 
-// The owner signs the userOperation as EIP-712 typed data.
-// Its digest equals entryPoint.getUserOpHash(userOperation), which SimpleAccount verifies.
+// The owner signs the userOperation hash as a normal message.
+// The EntryPoint computes the hash; v0.7 SimpleAccount checks the signature against it.
 export const signUserOperation = async ({
+  publicClient,
   walletClient,
   entryPoint,
   userOperation,
 }: {
+  publicClient: PublicClient;
   walletClient: WalletClient;
   entryPoint: Address;
   userOperation: PackedUserOperation;
 }): Promise<PackedUserOperation> => {
-  const signature = await walletClient.signTypedData({
+  const userOperationHash = await publicClient.readContract({
+    address: entryPoint,
+    abi: entryPointAbi,
+    functionName: "getUserOpHash",
+    args: [userOperation],
+  });
+
+  const signature = await walletClient.signMessage({
     account: walletClient.account!,
-    domain: {
-      name: "ERC4337",
-      version: "1",
-      chainId: await walletClient.getChainId(),
-      verifyingContract: entryPoint,
-    },
-    types: {
-      PackedUserOperation: [
-        { name: "sender", type: "address" },
-        { name: "nonce", type: "uint256" },
-        { name: "initCode", type: "bytes" },
-        { name: "callData", type: "bytes" },
-        { name: "accountGasLimits", type: "bytes32" },
-        { name: "preVerificationGas", type: "uint256" },
-        { name: "gasFees", type: "bytes32" },
-        { name: "paymasterAndData", type: "bytes" },
-      ],
-    },
-    primaryType: "PackedUserOperation",
-    // Only the fields listed in `types` are signed; `signature` is ignored
-    message: userOperation,
+    message: { raw: userOperationHash },
   });
 
   return { ...userOperation, signature };
