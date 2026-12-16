@@ -86,7 +86,7 @@ Users lock ERC-20 collateral and mint a USD-pegged stablecoin against it, priced
 
 **Purpose**
 
-Pay the gas of userOperations for a limited group of smart accounts, so users can call one function on one contract without holding ETH. Built on [`@account-abstraction/contracts`](https://github.com/eth-infinitism/account-abstraction) v0.8.
+Pay the gas of userOperations for a limited group of smart accounts, so users can call one function on one contract without holding ETH. Built on [`@account-abstraction/contracts`](https://github.com/eth-infinitism/account-abstraction) v0.7 (EntryPoint v0.7), the newest version that thirdweb smart wallets support.
 
 **Contracts**
 
@@ -102,7 +102,7 @@ Pay the gas of userOperations for a limited group of smart accounts, so users ca
 - The owner registers smart accounts as sponsored members: `registerAccount(account)` (`onlyOwner`). An account can be registered before it is deployed, because its address is known in advance.
 - Registered accounts send userOperations that the paymaster pays for. The user and their smart account spend no ETH.
 - The first userOperation can also deploy the smart account (through `initCode`).
-- `FarmRecords.record(recordId, canonicalHash)` stores the hash and block time under the caller. `verifyRecord(user, recordId, canonicalHash)` returns `true` only if that record exists with that hash.
+- `FarmRecords.record(recordId, canonicalHash)` stores the hash and block time under the caller. `verifyRecord(user, recordId, canonicalHash)` returns `true` only if that record exists with that hash. `getRecord(user, recordId)` returns the stored hash and time, and `isRecorded(user, recordId)` says whether it exists. Each new record emits `Recorded`.
 - The paymaster is funded through the EntryPoint: `entryPoint.depositTo(paymaster)` (or the paymaster's `deposit()`), checked with `entryPoint.balanceOf(paymaster)`.
 
 **Rules**
@@ -111,14 +111,14 @@ Set in the constructor: `_entryPoint`, `_sponsoredContract`, `_sponsoredFunction
 
 - Registration reverts once `_maxSponsoredUser` accounts are registered, or if the account is already registered.
 - `_validatePaymasterUserOp` checks the userOperation's `callData`, in this order:
-  1. It calls the smart account's `execute(target, value, data)` (`executeBatch` and other functions are not sponsored).
+  1. It calls the smart account's `execute(address,uint256,bytes)` (`EXECUTE_SELECTOR`, defined in the paymaster because v0.7 `BaseAccount` has no `execute`; `SimpleAccount` and thirdweb's account use this signature). `executeBatch` and other functions are not sponsored.
   2. `target` is the sponsored contract.
   3. `value` is 0 (no ETH transfers).
   4. `data` calls the sponsored function.
   5. The sender (smart account) is registered.
   6. The sender has not used up its sponsored calls.
 - If any check fails the paymaster reverts and the EntryPoint rejects the userOperation (`AA33 reverted`).
-- `FarmRecords` records are write-once: a second `record` with the same `recordId` from the same caller reverts (`AlreadyRecorded`). Other callers cannot touch the record, because the key includes `msg.sender`. Anyone can write under their own address; the contract has no access gate. For a sponsored call, `msg.sender` is the user's smart account.
+- `FarmRecords` records are write-once: a second `record` with the same `recordId` from the same caller reverts (`AlreadyRecorded`), and a zero hash reverts (`EmptyHash`). Other callers cannot touch the record, because the key includes `msg.sender`. Anyone can write under their own address; the contract has no access gate. For a sponsored call, `msg.sender` is the user's smart account.
 - After a sponsored call runs, `_postOp` counts it toward the account's limit.
 - The owner is the deployer (Ownable2Step). It can be handed to a backend wallet with `transferOwnership` + `acceptOwnership`.
 
@@ -142,10 +142,18 @@ await ignition.deploy(CustomPaymaster, {
 });
 ```
 
+On a live network, the parameters come from `ignition/parameters.json` (keyed by module ID; `_entryPoint` is the canonical EntryPoint v0.7, `0x0000000071727De22E5E9d8BAf0edAc6f37da032`):
+
+```shell
+npx hardhat ignition deploy --network sepolia ignition/modules/accountAbstraction/customPaymaster.ts --parameters ignition/parameters.json --deployment-id sepolia-paymaster-v07 --verify
+```
+
+The parameters are immutable, so a different sponsored contract or limits means deploying a new paymaster under a new `--deployment-id`. After deploying: fund it with `depositTo(paymaster)` on the EntryPoint, stake it with `addStake(unstakeDelaySec)` (bundlers expect a stake because the paymaster returns a context), and register the smart accounts with `registerAccount`.
+
 **Tests** (`test/accountAbstraction/`)
 
 - `fixtures.ts` deploys `Counter` and the mocks, then passes the mock EntryPoint address, Counter's address and the `incBy(uint256)` selector as `_entryPoint`, `_sponsoredContract` and `_sponsoredFunctionSelector`, plus limits of 2 users and 3 calls per user. Roles: `deployer` (owns and funds the paymaster), `bundler` (submits `handleOps`), `userA` / `userB` / `userC` (sign userOperations and own smart accounts).
-- `userOperationHelpers.ts` gets the smart account address, builds a `PackedUserOperation` (with `initCode` and `paymasterAndData`) and signs its EIP-712 hash.
+- `userOperationHelpers.ts` gets the smart account address, builds a `PackedUserOperation` (with `initCode` and `paymasterAndData`) and signs it the v0.7 way: it reads the hash from the EntryPoint's `getUserOpHash` and signs it with `signMessage` (`eth_sign`-style), which `SimpleAccount` verifies.
 - `customPaymaster.ts`: deployment; a userOperation from an unregistered account is rejected; a registered account's first userOperation deploys the account and calls `incBy`, paid from the paymaster's deposit while the user's balance stays the same.
 - `customPaymasterPolicies.ts`: rejects `decBy` instead of `incBy`, a call over the per-user limit, and registering more than the max number of users.
 - `farmRecords.ts` (own `deployFarmRecords`, using the connection exported by `fixtures.ts`): the canonical JSON hashes to the expected `keccak256(stringToBytes(json))`; a recorded hash verifies and a tampered one does not; overwriting is rejected; another user cannot touch a record; an unrecorded record does not verify.
@@ -153,7 +161,10 @@ await ignition.deploy(CustomPaymaster, {
 **Notes**
 
 - The hash is computed off-chain over the exact JSON string, so the app must serialize it the same way every time (same key order, no extra whitespace).
-- `mocks.ts` is only for local deployments and tests. On a live network, pass the canonical EntryPoint address as `_entryPoint`.
+- `mocks.ts` is only for local deployments and tests. On a live network, pass the canonical EntryPoint v0.7 address as `_entryPoint`.
+- `CustomPaymaster.sol` and `FarmRecords.sol` have a `// Version N` comment above the contract. Change the number before each deploy so the bytecode, and its Etherscan verification, is unique.
+- A paymaster only works with the EntryPoint version it was built for: deployed against v0.6 or v0.8 it fails (the `BasePaymaster` constructor checks the EntryPoint interface).
+- With thirdweb, use `DEFAULT_ACCOUNT_FACTORY_V0_7` and a `paymaster` override pointing to this paymaster; `sponsorGas: true` would use thirdweb's own paymaster instead.
 - The optimizer is enabled in `hardhat.config.ts`: without it the EntryPoint is over the 24KB contract size limit and its deployment reverts.
 
 ---

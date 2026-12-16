@@ -5,6 +5,7 @@ pragma solidity ^0.8.28;
 /// @notice Stores a hash of off-chain farm data per user, so the data can be checked later.
 /// @dev Write-once per [msg.sender][recordId]. No access gate: anyone can write under their own address.
 /// Behind the paymaster, msg.sender is the user's smart account.
+// Version 1.2: change this number before each deploy so the bytecode (and Etherscan verification) is unique.
 contract FarmRecords {
     error FarmRecords__AlreadyRecorded(bytes32 recordId);
     error FarmRecords__EmptyHash();

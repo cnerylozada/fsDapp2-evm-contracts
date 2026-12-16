@@ -9,6 +9,7 @@ import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/Pac
 /// @notice Sponsors gas for registered smart accounts calling one function on one contract.
 /// @dev ERC-4337 v0.7 paymaster. The owner (deployer) registers accounts and funds the deposit
 /// on the EntryPoint. Limits the number of users and the number of sponsored calls per user.
+// Version 1.2: change this number before each deploy so the bytecode (and Etherscan verification) is unique.
 contract CustomPaymaster is BasePaymaster {
     error CustomPaymaster__NotAnExecuteCall(bytes4 receivedSelector);
     error CustomPaymaster__AccountAlreadyRegistered(address account);

@@ -1,8 +1,8 @@
 {
   "CustomPaymasterModule": {
     "_entryPoint": "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
-    "_sponsoredContract": "0xEc1742A7BDaAdA3A19F0a40C39dc6F4Af414A4B4",
-    "_sponsoredFunctionSelector": "0x70119d06",
+    "_sponsoredContract": "0x8adAFf7f1ef1ad44ff9E2582Bfd23d6cB5b535cD",
+    "_sponsoredFunctionSelector": "0xcda1c3b9",
     "_maxSponsoredUser": 2,
     "_maxSponsoredCallsPerUser": 3
   }
